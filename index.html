@@ -1,0 +1,1239 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Spatial Gesture Artifact</title>
+    <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@400;700&family=Inter:wght@300;400;600&display=swap" rel="stylesheet">
+    <style>
+        :root {
+            --bronze: #b87333;
+            --patina: #2a9d8f;
+            --bg-dark: #0c0b0a;
+            --glass: rgba(20, 18, 15, 0.85);
+        }
+
+        body {
+            margin: 0;
+            overflow: hidden;
+            background-color: var(--bg-dark);
+            font-family: 'Inter', sans-serif;
+            color: var(--gold);
+        }
+
+        #canvas-container {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100vw;
+            height: 100vh;
+            z-index: 1;
+        }
+
+        #video-input {
+            position: absolute;
+            opacity: 0;
+            pointer-events: none;
+        }
+
+        /* --- Unified Right Panel Design --- */
+        #ui-layer {
+            position: fixed;
+            right: 0;
+            top: 0;
+            height: 100vh;
+            width: 280px;
+            z-index: 10;
+            pointer-events: none;
+            display: flex;
+            flex-direction: column;
+            justify-content: space-between;
+            background: linear-gradient(270deg, 
+                rgba(12, 11, 10, 0.95) 0%, 
+                rgba(12, 11, 10, 0.7) 70%,
+                transparent 100%);
+            border-left: 1px solid rgba(212, 175, 55, 0.12);
+            box-shadow: -40px 0 100px rgba(0, 0, 0, 0.6);
+            -webkit-backdrop-filter: blur(40px);
+            backdrop-filter: blur(40px);
+        }
+
+        /* Top ornamental line */
+        #ui-layer::before {
+            content: '';
+            position: absolute;
+            top: 80px;
+            left: 0;
+            right: 0;
+            height: 1px;
+            background: linear-gradient(90deg, 
+                rgba(212, 175, 55, 0.3), 
+                rgba(212, 175, 55, 0.05), 
+                transparent);
+        }
+
+        /* Bottom ornamental line */
+        #ui-layer::after {
+            content: '';
+            position: absolute;
+            bottom: 120px;
+            left: 0;
+            right: 0;
+            height: 1px;
+            background: linear-gradient(90deg, 
+                rgba(212, 175, 55, 0.3), 
+                rgba(212, 175, 55, 0.05), 
+                transparent);
+        }
+
+        .status-group {
+            display: flex;
+            flex-direction: column;
+            gap: 0;
+            padding: 120px 24px 140px;
+            flex: 1;
+            justify-content: center;
+        }
+
+        .status-item {
+            display: flex;
+            flex-direction: column;
+            align-items: flex-start;
+            text-align: left;
+            padding: 28px 0;
+            position: relative;
+            opacity: 0.2;
+            transition: all 1.2s cubic-bezier(0.19, 1, 0.22, 1);
+            transform: translateX(20px);
+            border-bottom: 1px solid rgba(212, 175, 55, 0.04);
+            pointer-events: none;
+        }
+
+        .status-item:last-child {
+            border-bottom: none;
+        }
+
+        .status-item.active {
+            opacity: 1;
+            transform: translateX(0);
+        }
+
+        .status-item.active::before {
+            content: '';
+            position: absolute;
+            left: -24px;
+            top: 50%;
+            transform: translateY(-50%);
+            width: 16px;
+            height: 1px;
+            background: linear-gradient(90deg, transparent, var(--gold));
+            animation: slideIn 0.8s ease-out;
+        }
+
+        @keyframes slideIn {
+            from {
+                width: 0;
+                opacity: 0;
+            }
+            to {
+                width: 16px;
+                opacity: 1;
+            }
+        }
+
+        .status-item.active::after {
+            content: '';
+            position: absolute;
+            left: -26px;
+            top: 50%;
+            transform: translateY(-50%);
+            width: 4px;
+            height: 4px;
+            background: var(--gold);
+            border-radius: 50%;
+            box-shadow: 0 0 12px rgba(212, 175, 55, 0.8);
+        }
+
+        .label {
+            font-family: 'Cinzel', serif;
+            font-size: 0.5rem;
+            font-weight: 400;
+            letter-spacing: 5px;
+            text-transform: uppercase;
+            margin-bottom: 18px;
+            color: rgba(245, 215, 110, 0.8);
+            line-height: 1.2;
+        }
+
+        .value {
+            font-family: 'Cinzel', serif;
+            font-size: 1.05rem;
+            font-weight: 600;
+            color: #f5d980;
+            text-shadow: 0 0 35px rgba(245, 217, 110, 0.65), 0 0 15px rgba(212, 175, 55, 0.6);
+            letter-spacing: 2px;
+            line-height: 1.2;
+        }
+
+        /* --- Elegant Loader --- */
+        #loader {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            z-index: 100;
+            background: rgba(12, 11, 10, 0.95);
+            padding: 50px 80px 55px;
+            border: 1px solid rgba(212, 175, 55, 0.15);
+            text-align: center;
+            box-shadow: 
+                0 0 100px rgba(0,0,0,0.9),
+                inset 0 1px 0 rgba(212, 175, 55, 0.1);
+            -webkit-backdrop-filter: blur(40px);
+            backdrop-filter: blur(40px);
+        }
+
+        #loader::before {
+            content: '';
+            position: absolute;
+            top: 0;
+            left: 50%;
+            transform: translateX(-50%);
+            width: 40%;
+            height: 1px;
+            background: linear-gradient(90deg, transparent, var(--gold), transparent);
+            opacity: 0.3;
+        }
+
+        #loader .text {
+            font-family: 'Cinzel', serif;
+            color: var(--gold);
+            font-size: 0.75rem;
+            font-weight: 400;
+            letter-spacing: 10px;
+            text-transform: uppercase;
+            animation: pulse 3s infinite ease-in-out;
+            line-height: 1;
+        }
+
+        @keyframes pulse {
+            0%, 100% { 
+                opacity: 0.3; 
+                letter-spacing: 10px; 
+                transform: scale(1);
+            }
+            50% { 
+                opacity: 0.9; 
+                letter-spacing: 14px; 
+                transform: scale(1.02);
+            }
+        }
+
+        /* --- Central Aesthetic Line --- */
+        #center-divider {
+            display: none; /* Hidden for aesthetics */
+            position: absolute;
+            left: 50%;
+            top: 20%;
+            bottom: 15%;
+            width: 1px;
+            background: linear-gradient(to bottom, 
+                transparent, 
+                rgba(212, 175, 55, 0.1), 
+                rgba(212, 175, 55, 0.25), 
+                rgba(212, 175, 55, 0.1), 
+                transparent);
+            z-index: 5;
+            pointer-events: none;
+            transform: translateX(-0.5px);
+        }
+
+        /* --- Advanced lil-gui Customization --- */
+        .lil-gui {
+            --background-color: transparent;
+            --header-color: transparent;
+            --title-color: var(--gold);
+            --widget-color: rgba(212, 175, 55, 0.05); /* Subtle Glass gold */
+            --accent-color: var(--gold);
+            
+            /* Overwrite lil-gui default colors */
+            --text-color: rgba(212, 175, 55, 0.8);
+            --number-color: var(--gold);
+            --string-color: var(--gold);
+            --hover-color: rgba(212, 175, 55, 0.15);
+            --focus-color: rgba(212, 175, 55, 0.25);
+
+            --font-size: 11px;
+            --input-font-family: 'Inter', sans-serif;
+            border: none !important;
+            box-shadow: none !important;
+            -webkit-backdrop-filter: none !important;
+            backdrop-filter: none !important;
+            position: fixed !important;
+            right: 0 !important;
+            top: 0 !important;
+            width: 280px !important;
+            max-height: 100vh !important;
+            z-index: 11 !important;
+            pointer-events: auto !important;
+            transition: transform 0.4s cubic-bezier(0.25, 1, 0.5, 1);
+        }
+
+        .lil-gui.hidden-ui {
+            transform: translateX(100%);
+        }
+
+        .lil-gui.closed {
+            width: 280px !important;
+        }
+
+        .lil-gui .title {
+            font-family: 'Cinzel', serif !important;
+            text-transform: uppercase;
+            letter-spacing: 5px;
+            font-weight: 400;
+            font-size: 0.6rem !important;
+            padding: 30px 24px 28px !important;
+            background: transparent !important;
+            border-bottom: 1px solid rgba(212, 175, 55, 0.2) !important;
+            line-height: 1.2 !important;
+            color: var(--gold) !important;
+            text-shadow: 0 0 10px rgba(212, 175, 55, 0.3);
+        }
+
+        .lil-gui .children {
+            padding-top: 12px;
+        }
+
+        .lil-gui .controller {
+            padding: 16px 24px !important;
+            border-bottom: 1px solid rgba(212, 175, 55, 0.05) !important;
+            background: transparent !important;
+        }
+
+        .lil-gui .controller:last-child {
+            border-bottom: none !important;
+            padding-bottom: 30px !important;
+        }
+
+        .lil-gui .controller .name {
+            font-family: 'Inter', sans-serif !important;
+            font-weight: 300 !important;
+            font-size: 0.65rem !important;
+            color: rgba(212, 175, 55, 0.6) !important;
+            letter-spacing: 2px !important;
+            line-height: 1.2 !important;
+            text-transform: uppercase;
+            min-width: 100px !important;
+        }
+
+        /* Value fields (numbers) styling */
+        .lil-gui .controller .widget .display,
+        .lil-gui .controller .widget input {
+            color: var(--gold) !important;
+            font-family: 'Cinzel', serif !important;
+            font-size: 0.8rem !important;
+            background: rgba(0, 0, 0, 0.4) !important;
+            border: 1px solid rgba(212, 175, 55, 0.2) !important;
+            border-radius: 2px !important;
+            height: 24px !important;
+            margin-top: -2px !important;
+        }
+
+        .lil-gui .controller .widget input:hover {
+            border-color: rgba(212, 175, 55, 0.5) !important;
+            background: rgba(212, 175, 55, 0.05) !important;
+        }
+        
+        /* Slider Color */
+        .lil-gui .controller .widget .slider {
+            background-color: rgba(212, 175, 55, 0.08) !important;
+            height: 2px !important; /* Elegant thin line */
+            margin-top: 9px !important;
+            border-radius: 0 !important;
+        }
+
+        .lil-gui .controller .widget .slider .fill {
+            background: rgba(212, 175, 55, 0.4) !important;
+            box-shadow: 0 0 12px rgba(212, 175, 55, 0.35);
+        }
+
+        .lil-gui .controller .widget .slider .handle {
+            width: 8px !important;
+            height: 8px !important;
+            border: 1px solid rgba(212, 175, 55, 0.8) !important;
+            background: #0b0a09 !important;
+            box-shadow: 0 0 12px rgba(212, 175, 55, 0.6);
+        }
+
+        /* Strong focus for Scale/Orientation */
+        .lil-gui .controller.primary-control {
+            position: relative;
+        }
+
+        .lil-gui .controller.primary-control::after {
+            content: '';
+            position: absolute;
+            left: 24px;
+            right: 24px;
+            bottom: 8px;
+            height: 1px;
+            background: linear-gradient(90deg, transparent, rgba(212, 175, 55, 0.8), transparent);
+            box-shadow: 0 0 12px rgba(212, 175, 55, 0.4);
+            opacity: 0.9;
+        }
+
+        .lil-gui .controller.primary-control .widget .display {
+            box-shadow: 0 0 16px rgba(212, 175, 55, 0.45);
+        }
+
+        .lil-gui .controller.primary-control .widget .slider {
+            height: 3px !important;
+            background-color: rgba(212, 175, 55, 0.2) !important;
+        }
+
+        /* Checkbox check color */
+        .lil-gui .controller .widget input[type="checkbox"] {
+            border: 1px solid rgba(212, 175, 55, 0.3) !important;
+            background: rgba(0,0,0,0.4) !important;
+            border-radius: 2px !important;
+        }
+        .lil-gui .controller .widget input[type="checkbox"]:checked:before {
+            color: var(--gold) !important;
+            font-size: 0.8rem !important;
+            line-height: 1.1 !important;
+        }
+
+        .lil-gui .controller .widget {
+            margin-left: 12px !important;
+        }
+
+        /* Toggle Button */
+        #ui-toggle-area {
+            position: fixed;
+            right: 280px;
+            top: 0;
+            width: 90px;
+            height: 100vh;
+            z-index: 20; /* Above UI */
+            cursor: pointer;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            opacity: 1;
+            transition: right 0.4s cubic-bezier(0.25, 1, 0.5, 1), opacity 0.3s;
+            pointer-events: auto;
+        }
+
+        #ui-toggle-area.hidden-ui {
+            right: 0;
+        }
+
+        #ui-toggle-btn {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 6px;
+            padding: 10px 8px;
+            border: 1px solid rgba(212, 175, 55, 0.25);
+            color: var(--gold);
+            background: rgba(0,0,0,0.75);
+            border-top-left-radius: 6px;
+            border-bottom-left-radius: 6px;
+            box-shadow: 0 0 18px rgba(212, 175, 55, 0.25);
+        }
+
+        #ui-toggle-btn .arrow {
+            font-size: 12px;
+            line-height: 1;
+        }
+
+        #ui-toggle-btn .hint {
+            font-family: 'Inter', sans-serif;
+            font-size: 0.52rem;
+            letter-spacing: 2px;
+            text-transform: uppercase;
+            color: rgba(212, 175, 55, 0.8);
+        }
+
+        #ui-layer {
+             transition: opacity 0.5s ease;
+        }
+        
+        #ui-layer.hidden-ui {
+            opacity: 0;
+            pointer-events: none; 
+        }
+    </style>
+    
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/GLTFLoader.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/lil-gui@0.17.0/dist/lil-gui.umd.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js" crossorigin="anonymous"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/control_utils/control_utils.js" crossorigin="anonymous"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/drawing_utils/drawing_utils.js" crossorigin="anonymous"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js" crossorigin="anonymous"></script>
+</head>
+<body>
+
+    <div id="loader"><div class="text">Curating Artifact...</div></div>
+    <div id="center-divider"></div>
+
+    <!-- UI Toggle Button -->
+    <div id="ui-toggle-area" onclick="toggleUI()">
+        <div id="ui-toggle-btn">
+            <span class="arrow">◀</span>
+            <span class="hint">Hide Controls</span>
+        </div>
+    </div>
+
+    <div id="ui-layer">
+        <div class="status-group">
+            <div id="status-left" class="status-item">
+                <span class="label">Chrono-Aesthetic</span>
+                <span class="value" id="val-left">Scanning</span>
+            </div>
+            <div id="status-right" class="status-item">
+                <span class="label">Molecular State</span>
+                <span class="value" id="val-right">Scanning</span>
+            </div>
+        </div>
+    </div>
+
+    <video id="video-input"></video>
+    <div id="canvas-container"></div>
+
+    <script>
+        /**
+         * CONFIGURATION
+         */
+        const CONFIG = {
+            colors: {
+                copper: new THREE.Color(0xb87333),      
+                semi: new THREE.Color(0x3e5d58),        
+                patina: new THREE.Color(0x2a9d8f),      
+                heavyPatina: new THREE.Color(0x1e6f5c), 
+                fullPatina: new THREE.Color(0x2a9d8f),  
+                bg: new THREE.Color(0x0c0b0a)
+            },
+            // State names for UI display
+            stateNames: [
+                "PRIMORDIAL GLEAM",    // 0: 0% patina (Pure copper)
+                "COPPER WHISPER",      // 1: 20% patina (Light corrosion)
+                "PATINA DANCE",        // 2: 30% patina (Early corrosion)
+                "BRONZE BLOOM",        // 3: 50% patina (Medium corrosion)
+                "VERDIGRIS VEIL",      // 4: 70% patina (Heavy oxidation)
+                "ETERNAL VERDIGRIS"    // 5: 95% patina (Near-complete oxidation)
+            ],
+            lerpSpeed: 0.02,    
+            colorSpeed: 0.015,  
+            rotationSmoothness: 0.1,
+            particleCount: 9000, 
+            cubeSize: 2.8,
+            modelScale: 2.94, 
+            dissipationSpeed: 0.005, 
+            modelFadeSpeed: 15.0, 
+            pinchThreshold: 0.04,
+            enableRotation: true,
+            baseRotationY: 1 // New Manual Rotation Control
+        };
+
+        const STATE = {
+            dissipation: 0,
+            targetDissipation: 0,
+            colorMix: 0,        // 0-5: Copper -> Light -> Early -> Medium -> Heavy -> Near-complete
+            targetColorMix: 0,  
+            targetRotation: { x: 0, y: 0 },
+            currentRotation: { x: 0, y: 0 },
+            defaultRotation: { x: 0, y: 0 }, // Reset point
+            zoneDetectedL: false,
+            zoneDetectedR: false,
+            lastColorSwitch: 0
+        };
+
+        let scene, camera, renderer, rotationGroup, starField;
+        let solidMesh, particleSystem;
+        let particlePositions, particleOriginalPositions, particleRandomness;
+
+        // --- Helper: Generate Star/Sparkle Texture ---
+        function createSparkleTexture() {
+            const canvas = document.createElement('canvas');
+            canvas.width = 128;
+            canvas.height = 128;
+            const ctx = canvas.getContext('2d');
+            
+            // Draw a star shape
+            const cx = 64, cy = 64;
+            const outerRadius = 60, innerRadius = 10;
+            const spikes = 4;
+            
+            // Glow gradient
+            const grad = ctx.createRadialGradient(cx, cy, 2, cx, cy, 60);
+            grad.addColorStop(0, 'rgba(255, 255, 255, 1)');
+            grad.addColorStop(0.2, 'rgba(255, 255, 255, 0.8)');
+            grad.addColorStop(0.5, 'rgba(255, 255, 255, 0.1)');
+            grad.addColorStop(1, 'rgba(255, 255, 255, 0)');
+            
+            ctx.fillStyle = grad;
+            ctx.beginPath();
+            ctx.arc(cx, cy, 60, 0, Math.PI * 2);
+            ctx.fill();
+
+            // Core Cross
+            ctx.fillStyle = 'rgba(255, 255, 255, 0.9)';
+            ctx.beginPath();
+            // Horizontal
+            ctx.moveTo(0, cy); ctx.quadraticCurveTo(cx, cy-4, 128, cy); ctx.quadraticCurveTo(cx, cy+4, 0, cy);
+            // Vertical
+            ctx.moveTo(cx, 0); ctx.quadraticCurveTo(cx-4, cy, cx, 128); ctx.quadraticCurveTo(cx+4, cy, cx, 0);
+            ctx.fill();
+
+            const texture = new THREE.CanvasTexture(canvas);
+            // texture.needsUpdate = true; // Not needed on first create
+            return texture;
+        }
+
+        const elLeft = document.getElementById('status-left');
+        const valLeft = document.getElementById('val-left');
+        const elRight = document.getElementById('status-right');
+        const valRight = document.getElementById('val-right');
+        const loader = document.getElementById('loader');
+
+        function initThree() {
+            const container = document.getElementById('canvas-container');
+            scene = new THREE.Scene();
+            scene.background = CONFIG.colors.bg;
+            camera = new THREE.PerspectiveCamera(40, window.innerWidth / window.innerHeight, 0.1, 100);
+            camera.position.set(0, 0, 14);
+
+            renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false });
+            renderer.setSize(window.innerWidth, window.innerHeight);
+            renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+            renderer.shadowMap.enabled = true;
+            renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+            renderer.outputEncoding = THREE.sRGBEncoding;
+            renderer.toneMapping = THREE.ACESFilmicToneMapping;
+            container.appendChild(renderer.domElement);
+
+            const keyLight = new THREE.DirectionalLight(0xffffff, 1.2);
+            keyLight.position.set(5, 8, 5);
+            keyLight.castShadow = true;
+            scene.add(keyLight);
+
+            const fillLight = new THREE.DirectionalLight(0xddeeff, 0.6);
+            fillLight.position.set(-5, 2, 5);
+            scene.add(fillLight);
+
+            const ambientLight = new THREE.AmbientLight(0xffffff, 0.6);
+            scene.add(ambientLight);
+
+            rotationGroup = new THREE.Group();
+            scene.add(rotationGroup);
+
+            // Init Starfield Background
+            initBackgroundStars();
+
+            const material = new THREE.MeshStandardMaterial({
+                color: CONFIG.colors.copper,
+                metalness: 0.9,
+                roughness: 0.35,
+            });
+
+            // Noise-based mottled patina shader injection (5-state system)
+            material.onBeforeCompile = (shader) => {
+                shader.uniforms.uColorMix = { value: STATE.colorMix };
+                shader.uniforms.uPatinaColor = { value: CONFIG.colors.patina };
+                shader.uniforms.uCopperColor = { value: CONFIG.colors.copper };
+                shader.uniforms.uSemiColor = { value: CONFIG.colors.semi };
+                
+                material.userData.shader = shader;
+
+                shader.vertexShader = `
+                    varying vec3 vWorldPosition;
+                    ${shader.vertexShader}
+                `.replace(
+                    `#include <worldpos_vertex>`,
+                    `#include <worldpos_vertex>
+                     vWorldPosition = (modelMatrix * vec4(transformed, 1.0)).xyz;`
+                );
+
+                shader.fragmentShader = `
+                    uniform float uColorMix;
+                    uniform vec3 uPatinaColor;
+                    uniform vec3 uCopperColor;
+                    uniform vec3 uSemiColor;
+                    varying vec3 vWorldPosition;
+
+                    // Simple hash for noise
+                    float hash(vec3 p) {
+                        p = fract(p * 0.3183099 + .1);
+                        p *= 17.0;
+                        return fract(p.x * p.y * p.z * (p.x + p.y + p.z));
+                    }
+
+                    float noise(vec3 x) {
+                        vec3 i = floor(x);
+                        vec3 f = fract(x);
+                        f = f * f * (3.0 - 2.0 * f);
+                        return mix(mix(mix(hash(i + vec3(0,0,0)), hash(i + vec3(1,0,0)), f.x),
+                                       mix(hash(i + vec3(0,1,0)), hash(i + vec3(1,1,0)), f.x), f.y),
+                                   mix(mix(hash(i + vec3(0,0,1)), hash(i + vec3(1,0,1)), f.x),
+                                       mix(hash(i + vec3(0,1,1)), hash(i + vec3(1,1,1)), f.x), f.y), f.z);
+                    }
+
+                    ${shader.fragmentShader}
+                `.replace(
+                    `#include <color_fragment>`,
+                    `
+                    float n = noise(vWorldPosition * 2.5);
+                    float n2 = noise(vWorldPosition * 8.0) * 0.5;
+                    float combinedNoise = clamp(n + n2, 0.0, 1.0);
+                    
+                    // 6-state system with progressive patina coverage (0/20/30/50/70/95%)
+                    vec3 finalCol;
+                    
+                    if (uColorMix < 1.0) {
+                        // Stage 0: Pure Copper (0% green coverage)
+                        finalCol = uCopperColor;
+                    } else if (uColorMix < 2.0) {
+                        // Stage 1: Light Patina (20% green coverage)
+                        float t = uColorMix - 1.0;
+                        float biasedNoise1 = combinedNoise * 0.2; // 20% green
+                        vec3 lightPatina = mix(uCopperColor, uPatinaColor, biasedNoise1);
+                        finalCol = mix(uCopperColor, lightPatina, t);
+                    } else if (uColorMix < 3.0) {
+                        // Stage 2: Early Corrosion (30% green coverage)
+                        float t = uColorMix - 2.0;
+                        float biasedNoise1 = combinedNoise * 0.2; // 20% green
+                        float biasedNoise2 = combinedNoise * 0.3; // 30% green
+                        vec3 lightPatina = mix(uCopperColor, uPatinaColor, biasedNoise1);
+                        vec3 earlyCorrosion = mix(uCopperColor, uPatinaColor, biasedNoise2);
+                        finalCol = mix(lightPatina, earlyCorrosion, t);
+                    } else if (uColorMix < 4.0) {
+                        // Stage 3: Medium Corrosion (50% green coverage)
+                        float t = uColorMix - 3.0;
+                        float biasedNoise2 = combinedNoise * 0.3; // 30% green
+                        float biasedNoise3 = combinedNoise * 0.5; // 50% green
+                        vec3 earlyCorrosion = mix(uCopperColor, uPatinaColor, biasedNoise2);
+                        vec3 mediumCorrosion = mix(uCopperColor, uPatinaColor, biasedNoise3);
+                        finalCol = mix(earlyCorrosion, mediumCorrosion, t);
+                    } else if (uColorMix < 5.0) {
+                        // Stage 4: Heavy Oxidation (70% green coverage)
+                        float t = uColorMix - 4.0;
+                        float biasedNoise3 = combinedNoise * 0.5; // 50% green
+                        float biasedNoise4 = combinedNoise * 0.7; // 70% green
+                        vec3 mediumCorrosion = mix(uCopperColor, uPatinaColor, biasedNoise3);
+                        vec3 heavyOxidation = mix(uCopperColor, uPatinaColor, biasedNoise4);
+                        finalCol = mix(mediumCorrosion, heavyOxidation, t);
+                    } else {
+                        // Stage 5: Near-Complete Oxidation (95% green coverage)
+                        float t = uColorMix - 5.0;
+                        float biasedNoise4 = combinedNoise * 0.7; // 70% green
+                        float biasedNoise5 = 0.95 - (combinedNoise * 0.05); // 95% green (only 5% copper spots)
+                        vec3 heavyOxidation = mix(uCopperColor, uPatinaColor, biasedNoise4);
+                        vec3 nearComplete = mix(uCopperColor, uPatinaColor, biasedNoise5);
+                        finalCol = mix(heavyOxidation, nearComplete, t);
+                    }
+                    
+                    diffuseColor.rgb = finalCol;
+                    `
+                );
+            };
+
+            // Load tree.glb instead of BoxGeometry
+            const loader = new THREE.GLTFLoader();
+            loader.load('tree.glb', function(gltf) {
+                const model = gltf.scene;
+
+                // Compute bounding box
+                const box = new THREE.Box3().setFromObject(model);
+                const size = new THREE.Vector3();
+                box.getSize(size);
+                const center = new THREE.Vector3();
+                box.getCenter(center);
+
+                // Create a pivot group to center and scale the model
+                const pivot = new THREE.Group();
+                
+                // Center the model relative to pivot
+                model.position.x = -center.x;
+                model.position.y = -center.y;
+                model.position.z = -center.z;
+                pivot.add(model);
+
+                const maxDim = Math.max(size.x, size.y, size.z);
+                const baseScale = CONFIG.cubeSize / maxDim;
+                pivot.scale.set(baseScale, baseScale, baseScale);
+                pivot.userData.baseScale = baseScale; // Store base scale
+
+                // Apply material to all meshes
+                model.traverse((child) => {
+                    if (child.isMesh) {
+                        child.material = material;
+                        child.castShadow = true;
+                        child.receiveShadow = true;
+                    }
+                });
+
+                solidMesh = pivot;
+                solidMesh.material = material; // Alias for updateVisuals compatibility
+                rotationGroup.add(solidMesh);
+
+                // Sample model vertices for particle positions
+                initParticlesFromModel(model);
+
+            }, undefined, function(error) {
+                console.error('An error happened loading the tree:', error);
+            });
+
+            window.addEventListener('resize', onWindowResize, false);
+        }
+
+        // --- NEW: Background Starfield (Shader-based) ---
+        function initBackgroundStars() {
+            const count = 2500;
+            const starGeo = new THREE.BufferGeometry();
+            const positions = new Float32Array(count * 3);
+            const colors = new Float32Array(count * 3);
+            const sizes = new Float32Array(count);
+            const phases = new Float32Array(count);
+
+            const palette = [
+                new THREE.Color('#ffffff'), // Pure Starlight
+                new THREE.Color('#f5d980'), // Gold Dust
+                new THREE.Color('#b87333'), // Copper Spark
+                new THREE.Color('#2a9d8f'), // Patina Glow
+                new THREE.Color('#87ceeb'), // Nebula Blue
+                new THREE.Color('#e0c3fc')  // Mystic Purple
+            ];
+
+            for(let i=0; i<count; i++) {
+                // Spherical distribution for immersive depth
+                const r = 30 + Math.random() * 90; 
+                const theta = Math.random() * Math.PI * 2;
+                const phi = Math.acos((Math.random() * 2) - 1);
+                
+                positions[i*3] = r * Math.sin(phi) * Math.cos(theta);
+                positions[i*3+1] = r * Math.sin(phi) * Math.sin(theta);
+                positions[i*3+2] = r * Math.cos(phi); 
+
+                sizes[i] = Math.random() * 2.0; 
+                phases[i] = Math.random() * Math.PI * 2;
+
+                const col = palette[Math.floor(Math.random() * palette.length)];
+                colors[i*3] = col.r;
+                colors[i*3+1] = col.g;
+                colors[i*3+2] = col.b;
+            }
+            
+            starGeo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+            starGeo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+            starGeo.setAttribute('size', new THREE.BufferAttribute(sizes, 1));
+            starGeo.setAttribute('phase', new THREE.BufferAttribute(phases, 1)); // For individual twinkling
+
+            // Aesthetic Shader for Stars
+            const starMat = new THREE.ShaderMaterial({
+                uniforms: {
+                    time: { value: 0 },
+                    pointTexture: { value: createSparkleTexture() }
+                },
+                vertexShader: `
+                    attribute float size;
+                    attribute float phase;
+                    attribute vec3 color;
+                    varying vec3 vColor;
+                    uniform float time;
+                    void main() {
+                        vColor = color;
+                        vec4 mvPosition = modelViewMatrix * vec4(position, 1.0);
+                        gl_Position = projectionMatrix * mvPosition;
+                        
+                        // Organic Twinkle: Sine wave based on time + phase
+                        float twinkle = sin(time * 1.5 + phase); 
+                        float scale = size * (1.2 + 0.6 * twinkle);
+                        
+                        gl_PointSize = scale * (250.0 / -mvPosition.z);
+                    }
+                `,
+                fragmentShader: `
+                    uniform sampler2D pointTexture;
+                    varying vec3 vColor;
+                    void main() {
+                        vec4 tex = texture2D(pointTexture, gl_PointCoord);
+                        // Enhance brightness at center
+                        gl_FragColor = vec4(vColor, 1.0) * tex;
+                        if (gl_FragColor.a < 0.05) discard;
+                    }
+                `,
+                blending: THREE.AdditiveBlending,
+                depthWrite: false,
+                transparent: true
+            });
+            
+            starField = new THREE.Points(starGeo, starMat);
+            scene.add(starField);
+        }
+
+        function initParticlesFromModel(model) {
+            const pGeometry = new THREE.BufferGeometry();
+            const pCount = CONFIG.particleCount;
+            particlePositions = new Float32Array(pCount * 3);
+            particleOriginalPositions = new Float32Array(pCount * 3);
+            particleRandomness = new Float32Array(pCount * 3);
+
+            // Force update to get accurate local matrices
+            model.updateMatrixWorld(true);
+
+            const allVertices = [];
+            model.traverse(child => {
+                if (child.isMesh && child.geometry) {
+                    const posAttr = child.geometry.attributes.position;
+                    // Use matrix for relative alignment within the pivot group
+                    const localMat = child.matrix.clone();
+                    
+                    for (let i = 0; i < posAttr.count; i++) {
+                        const vertex = new THREE.Vector3();
+                        vertex.fromBufferAttribute(posAttr, i);
+                        vertex.applyMatrix4(localMat);
+                        // Shift by model's centering offset to align with solidMesh visuals
+                        vertex.add(model.position); 
+                        allVertices.push(vertex);
+                    }
+                }
+            });
+
+            // Sample particles from model vertices
+            if (allVertices.length > 0) {
+                for (let i = 0; i < pCount; i++) {
+                    const vertex = allVertices[Math.floor(Math.random() * allVertices.length)];
+                    particlePositions[i * 3] = vertex.x;
+                    particlePositions[i * 3 + 1] = vertex.y;
+                    particlePositions[i * 3 + 2] = vertex.z;
+                    particleOriginalPositions[i * 3] = vertex.x;
+                    particleOriginalPositions[i * 3 + 1] = vertex.y;
+                    particleOriginalPositions[i * 3 + 2] = vertex.z;
+                    particleRandomness[i * 3] = (Math.random() - 0.5) * 2;
+                    particleRandomness[i * 3 + 1] = (Math.random() - 0.5) * 2;
+                    particleRandomness[i * 3 + 2] = (Math.random() - 0.5) * 2;
+                }
+            }
+
+            pGeometry.setAttribute('position', new THREE.BufferAttribute(particlePositions, 3));
+
+            // --- UPDATED MATERIAL FOR SPARKLE ---
+            const pMaterial = new THREE.PointsMaterial({
+                color: CONFIG.colors.copper,
+                size: 0.22, // Slightly larger for texture
+                map: createSparkleTexture(),
+                transparent: true,
+                opacity: 0,
+                blending: THREE.AdditiveBlending,
+                depthWrite: false, 
+                sizeAttenuation: true
+            });
+
+            particleSystem = new THREE.Points(pGeometry, pMaterial);
+            particleSystem.visible = false; 
+            // Fix: Add to rotationGroup so particles rotate with the manual orientation control
+            rotationGroup.add(particleSystem);
+        }
+
+        function onWindowResize() {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        }
+
+        function updateVisuals(time) {
+            // Physics: Extended elegant return (8s) with a late snap (3%)
+            let currentDSpeed = CONFIG.dissipationSpeed;
+            if (STATE.targetDissipation === 0) {
+                // Return phase: Snap at 7% threshold
+                if (STATE.dissipation < 0.07) {
+                    currentDSpeed = 0.045; // Slower snap for 1.5s duration
+                } else {
+                    // Slower speed for approx 8s return
+                    currentDSpeed = 0.0035; 
+                }
+            } else {
+                // Expansion phase (original 5s)
+                currentDSpeed = CONFIG.dissipationSpeed;
+            }
+
+            STATE.dissipation += (STATE.targetDissipation - STATE.dissipation) * currentDSpeed;
+            STATE.colorMix += (STATE.targetColorMix - STATE.colorMix) * CONFIG.colorSpeed;
+            STATE.currentRotation.x += (STATE.targetRotation.x - STATE.currentRotation.x) * CONFIG.rotationSmoothness;
+            STATE.currentRotation.y += (STATE.targetRotation.y - STATE.currentRotation.y) * CONFIG.rotationSmoothness;
+
+            rotationGroup.rotation.x = STATE.currentRotation.x;
+            // Add manual rotation override
+            rotationGroup.rotation.y = STATE.currentRotation.y + CONFIG.baseRotationY;
+
+            // Animate Starfield Shader
+            if (starField && starField.material.uniforms) {
+                 starField.material.uniforms.time.value = time;
+                 starField.rotation.y += 0.00015; // Slow ambient rotation
+            }
+
+            // Update shader uniform and properties across all meshes
+            if (solidMesh) {
+                solidMesh.traverse(child => {
+                    if (child.isMesh) {
+                        if (child.material.userData.shader) {
+                            child.material.userData.shader.uniforms.uColorMix.value = STATE.colorMix;
+                        }
+                        
+                        // Sharp threshold: model appears at 7% with 1.5s fade-in
+                        const modelOpacity = STATE.dissipation < 0.07 ? 1.0 - (STATE.dissipation / 0.07) : 0;
+                        
+                        child.material.opacity = modelOpacity;
+                        child.material.transparent = true;
+                        child.material.depthWrite = modelOpacity > 0.8; 
+                        child.visible = modelOpacity > 0.001;
+                    }
+                });
+                
+                // Slight shrink during dissipation
+                const scaleReduction = 1 - (STATE.dissipation * 0.1);
+                const finalScale = solidMesh.userData.baseScale * CONFIG.modelScale * scaleReduction;
+                solidMesh.scale.set(finalScale, finalScale, finalScale);
+            }
+
+            // Fallback for particles / UI
+            let mixedColor = new THREE.Color();
+            // 6-state color mixing for particles (0->5: Copper to Near-complete Patina)
+            if (STATE.colorMix < 1) {
+                // Stage 0: Pure Copper
+                mixedColor.copy(CONFIG.colors.copper);
+            } else if (STATE.colorMix < 2) {
+                // Stage 1: Copper -> Light (20%)
+                mixedColor.copy(CONFIG.colors.copper).lerp(CONFIG.colors.semi, (STATE.colorMix - 1) * 0.3);
+            } else if (STATE.colorMix < 3) {
+                // Stage 2: Light -> Early (30%)
+                const lightShade = new THREE.Color().copy(CONFIG.colors.copper).lerp(CONFIG.colors.semi, 0.3);
+                mixedColor.copy(lightShade).lerp(CONFIG.colors.semi, (STATE.colorMix - 2) * 0.5);
+            } else if (STATE.colorMix < 4) {
+                // Stage 3: Early -> Medium (50%)
+                mixedColor.copy(CONFIG.colors.semi).lerp(CONFIG.colors.heavyPatina, (STATE.colorMix - 3) * 0.7);
+            } else if (STATE.colorMix < 5) {
+                // Stage 4: Medium -> Heavy (70%)
+                const mediumShade = new THREE.Color().copy(CONFIG.colors.semi).lerp(CONFIG.colors.heavyPatina, 0.7);
+                mixedColor.copy(mediumShade).lerp(CONFIG.colors.patina, STATE.colorMix - 4);
+            } else {
+                // Stage 5: Heavy -> Near-complete (95%)
+                mixedColor.copy(CONFIG.colors.patina).lerp(CONFIG.colors.fullPatina, STATE.colorMix - 5);
+            }
+            
+            if (!particleSystem) return;
+
+            particleSystem.material.color.copy(mixedColor);
+            // Cross-fade: particles fade out while model fades in during the last 7%
+            const pOpacity = Math.min(1.0, STATE.dissipation / 0.07);
+            particleSystem.material.opacity = pOpacity;
+            particleSystem.visible = pOpacity > 0.001;
+
+            // Explosion-style dissipation with noise and model-based positions
+            const positions = particleSystem.geometry.attributes.position.array;
+            const modelScaleFactor = solidMesh ? solidMesh.userData.baseScale * CONFIG.modelScale : 1;
+            
+            // Significantly increased expansion for more scatter
+            const expansion = STATE.dissipation * 18.0 * modelScaleFactor; 
+
+            for (let i = 0; i < CONFIG.particleCount; i++) {
+                const ix = i * 3, iy = i * 3 + 1, iz = i * 3 + 2;
+                
+                // Original positions from model
+                const ox = particleOriginalPositions[ix] * modelScaleFactor;
+                const oy = particleOriginalPositions[iy] * modelScaleFactor;
+                const oz = particleOriginalPositions[iz] * modelScaleFactor;
+                
+                // Add fluctuating wobble during the return process (sinusoidal deviation)
+                const wobbleFreq = 2.5 + (particleRandomness[iy] * 2.0);
+                const wobbleX = Math.sin(time * wobbleFreq + particleRandomness[ix] * 20.0) * 0.3 * STATE.dissipation;
+                const wobbleY = Math.cos(time * (wobbleFreq * 0.8) + particleRandomness[iy] * 20.0) * 0.3 * STATE.dissipation;
+
+                // Add extreme Z-noise and random wander for uniform distribution
+                const wave = Math.sin(time * 0.4 + ox * 0.1) * Math.cos(time * 0.2 + oy * 0.1);
+                const noiseZ = (particleRandomness[iz] * 8.0 + wave * 4.0) * STATE.dissipation;
+
+                // Break the axis-aligned feel by adding a random angle offset based on randomness
+                const angleOffset = particleRandomness[ix] * Math.PI * 2.0 * STATE.dissipation;
+                const twist = (oy + CONFIG.cubeSize * modelScaleFactor) * 0.6 * STATE.dissipation;
+                const initialAngle = Math.atan2(oz, ox);
+                const rotationSpeed = 0.2 + (particleRandomness[ix] * 0.1);
+                const currentAngle = initialAngle + twist + (time * rotationSpeed * STATE.dissipation) + angleOffset;
+                
+                // Uniform circular distribution logic
+                const initialRadius = Math.sqrt(ox*ox + oz*oz);
+                // Large random expansion factor to fill the "circle"
+                const randExpansion = (1.5 + Math.abs(particleRandomness[iy]) * 6.0); 
+                const currentRadius = initialRadius + (expansion * randExpansion);
+                
+                const vortexX = Math.cos(currentAngle) * currentRadius;
+                const vortexZ = Math.sin(currentAngle) * currentRadius;
+                // Vertical spread
+                const vortexY = oy + (STATE.dissipation * (6.0 + particleRandomness[iz] * 8.0) * modelScaleFactor);
+                
+                // Apply positions with wobble
+                positions[ix] = (ox + (vortexX - ox) * STATE.dissipation) + wobbleX;
+                positions[iy] = (oy + (vortexY - oy) * STATE.dissipation) + wobbleY;
+                // Add noise for Z placement
+                positions[iz] = (oz + (vortexZ - oz) * STATE.dissipation) + noiseZ;
+            }
+            particleSystem.geometry.attributes.position.needsUpdate = true;
+        }
+
+        function animate() {
+            requestAnimationFrame(animate);
+            const time = performance.now() * 0.001;
+            updateVisuals(time);
+            renderer.render(scene, camera);
+        }
+
+        function initMediaPipe() {
+            const videoElement = document.getElementById('video-input');
+            const hands = new Hands({locateFile: (file) => `https://cdn.jsdelivr.net/npm/@mediapipe/hands/${file}`});
+            hands.setOptions({ maxNumHands: 2, modelComplexity: 1, minDetectionConfidence: 0.6, minTrackingConfidence: 0.5 });
+            hands.onResults(onHandsResults);
+            const cameraUtils = new Camera(videoElement, {
+                onFrame: async () => { await hands.send({image: videoElement}); },
+                width: 640, height: 480
+            });
+            cameraUtils.start().then(() => { loader.style.display = 'none'; });
+        }
+
+        function onHandsResults(results) {
+            STATE.zoneDetectedL = false;
+            STATE.zoneDetectedR = false;
+
+            // Reset rotation to default if disabled
+            if (!CONFIG.enableRotation) {
+                STATE.targetRotation.x = STATE.defaultRotation.x;
+                STATE.targetRotation.y = STATE.defaultRotation.y;
+            }
+
+            if (results.multiHandLandmarks) {
+                for (let index = 0; index < results.multiHandLandmarks.length; index++) {
+                    const landmarks = results.multiHandLandmarks[index];
+                    const centerX = landmarks[9].x; // Screen-space X (0 to 1)
+
+                    if (centerX < 0.5) {
+                        handleLeftZone(landmarks);
+                    } else {
+                        handleRightZone(landmarks);
+                    }
+                }
+            }
+            updateUI();
+        }
+
+        function updateUI() {
+            elLeft.className = STATE.zoneDetectedL ? "status-item active" : "status-item";
+            
+            let colorLabel = "EMPTY";
+            if (STATE.zoneDetectedL) {
+                // Map current color state (0-4) to named stages
+                const stateIndex = Math.round(STATE.targetColorMix);
+                colorLabel = CONFIG.stateNames[stateIndex] || "UNKNOWN";
+            }
+            valLeft.innerText = colorLabel;
+
+            elRight.className = STATE.zoneDetectedR ? "status-item active" : "status-item";
+            valRight.innerText = STATE.zoneDetectedR ? (STATE.targetDissipation > 0.5 ? "DISSIPATING" : "SOLID") : "EMPTY";
+        }
+
+        // LEFT ZONE: Pinch Color Change + 3D Rotation (Conditional)
+        function handleLeftZone(landmarks) {
+            STATE.zoneDetectedL = true;
+            
+            // 1. PINCH (3-State Color Toggle)
+            const thumbTip = landmarks[4], indexTip = landmarks[8];
+            const pinchDist = Math.sqrt(
+                Math.pow(thumbTip.x - indexTip.x, 2) + 
+                Math.pow(thumbTip.y - indexTip.y, 2) +
+                Math.pow(thumbTip.z - indexTip.z, 2)
+            );
+            const now = Date.now();
+            if (pinchDist < CONFIG.pinchThreshold && now - STATE.lastColorSwitch > 1000) {
+                STATE.targetColorMix = (STATE.targetColorMix + 1) % 6; // Cycle forward: 0->1->2->3->4->5->0
+                STATE.lastColorSwitch = now;
+            }
+
+            // 2. ROTATION (Position based - only if enabled)
+            if (CONFIG.enableRotation) {
+                const normalizedX = (landmarks[9].x * 2) - 0.5; 
+                const normalizedY = landmarks[9].y - 0.5;
+                const range = Math.PI; 
+                STATE.targetRotation.y = normalizedX * range; 
+                STATE.targetRotation.x = normalizedY * range; 
+            }
+        }
+
+        // RIGHT ZONE: Fist detection for Dissipation
+        function handleRightZone(landmarks) {
+            STATE.zoneDetectedR = true;
+            const wrist = landmarks[0];
+            const tips = [8, 12, 16, 20];
+            let avgDist = 0;
+            tips.forEach(t => {
+                const tip = landmarks[t];
+                avgDist += Math.sqrt(Math.pow(tip.x - wrist.x, 2) + Math.pow(tip.y - wrist.y, 2));
+            });
+            avgDist /= 4;
+
+            if (avgDist > 0.35) STATE.targetDissipation = 1; 
+            else if (avgDist < 0.25) STATE.targetDissipation = 0; 
+        }
+
+        function initGUI() {
+            const gui = new lil.GUI({ 
+                title: 'Calibration', 
+                closeFolders: false,
+                width: 280
+            });
+            const scaleCtrl = gui.add(CONFIG, 'modelScale', 0.1, 5.0).name('Scale');
+            scaleCtrl.domElement.classList.add('primary-control');
+
+            const rotationCtrl = gui.add(CONFIG, 'enableRotation').name('Hand Rotation').onChange(val => {
+                if (!val) {
+                    STATE.targetRotation.x = STATE.defaultRotation.x;
+                    STATE.targetRotation.y = STATE.defaultRotation.y;
+                }
+            });
+            const orientationCtrl = gui.add(CONFIG, 'baseRotationY', 0, 6.28).name('Orientation').step(0.01);
+            orientationCtrl.domElement.classList.add('primary-control');
+            
+            // Remove default positioning since we handle it via CSS
+            gui.domElement.style.left = 'auto';
+            gui.domElement.style.top = 'auto';
+            gui.domElement.style.right = '0';
+        }
+        
+        function toggleUI() {
+            const gui = document.querySelector('.lil-gui');
+            const layer = document.getElementById('ui-layer');
+            const btn = document.getElementById('ui-toggle-btn');
+            const toggleArea = document.getElementById('ui-toggle-area');
+            const arrow = btn.querySelector('.arrow');
+            const hint = btn.querySelector('.hint');
+            
+            gui.classList.toggle('hidden-ui');
+            layer.classList.toggle('hidden-ui');
+            toggleArea.classList.toggle('hidden-ui');
+            
+            if (gui.classList.contains('hidden-ui')) {
+                arrow.textContent = '▶';
+                hint.textContent = 'Show Controls';
+            } else {
+                arrow.textContent = '◀';
+                hint.textContent = 'Hide Controls';
+            }
+        }
+        
+        initThree();
+        initGUI();
+        initMediaPipe();
+        animate();
+    </script>
+</body>
+</html>
